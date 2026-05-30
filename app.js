@@ -38,11 +38,32 @@ function showError(elementId, message) {
     }
 }
 
+// Show success message
+function showSuccess(elementId, message) {
+    const successElement = document.getElementById(elementId);
+    if (successElement) {
+        successElement.textContent = message;
+        successElement.classList.remove('hidden');
+        
+        setTimeout(() => {
+            successElement.classList.add('hidden');
+        }, 5000);
+    }
+}
+
 // Hide error message
 function hideError(elementId) {
     const errorElement = document.getElementById(elementId);
     if (errorElement) {
         errorElement.classList.add('hidden');
+    }
+}
+
+// Hide success message
+function hideSuccess(elementId) {
+    const successElement = document.getElementById(elementId);
+    if (successElement) {
+        successElement.classList.add('hidden');
     }
 }
 
@@ -188,6 +209,60 @@ document.getElementById('register-form').addEventListener('submit', function(e) 
     }, 1000);
 });
 
+// Handle reset password form submission
+document.getElementById('reset-form').addEventListener('submit', function(e) {
+    e.preventDefault();
+
+    const email = document.getElementById('reset-email').value.trim();
+    const password = document.getElementById('reset-password').value;
+    const confirmPassword = document.getElementById('reset-confirm-password').value;
+    const resetBtn = document.getElementById('reset-btn');
+
+    hideError('reset-error');
+    hideSuccess('reset-success');
+
+    if (!email || !password || !confirmPassword) {
+        showError('reset-error', 'Please fill in all fields.');
+        return;
+    }
+
+    if (password.length < 6) {
+        showError('reset-error', 'Password must be at least 6 characters long.');
+        return;
+    }
+
+    if (password !== confirmPassword) {
+        showError('reset-error', 'Passwords do not match.');
+        return;
+    }
+
+    const storedUsers = JSON.parse(localStorage.getItem('studyCalendarUsers') || '[]');
+    const userIndex = storedUsers.findIndex(u => u.email === email);
+
+    if (userIndex === -1) {
+        showError('reset-error', 'No account was found with that email.');
+        return;
+    }
+
+    resetBtn.disabled = true;
+    resetBtn.textContent = 'Resetting...';
+
+    setTimeout(() => {
+        storedUsers[userIndex].password = password;
+        localStorage.setItem('studyCalendarUsers', JSON.stringify(storedUsers));
+
+        resetBtn.disabled = false;
+        resetBtn.textContent = 'Reset Password';
+
+        document.getElementById('reset-form').reset();
+        showSuccess('reset-success', 'Password reset successfully. Redirecting to login...');
+
+        setTimeout(() => {
+            showPage('login-page');
+        }, 1200);
+    }, 1000);
+});
+
 // Handle logout
 function logout() {
     clearUser();
@@ -209,6 +284,9 @@ function updateDashboard() {
     
     // Load and display user stats
     loadUserStats();
+    
+    // Load and display weekly report
+    updateWeeklyReport();
 }
 
 function loadUserStats() {
@@ -224,6 +302,85 @@ function loadUserStats() {
         statsElements[0].textContent = stats.studyHours || 0;
         statsElements[1].textContent = stats.tasksCompleted || 0;
         statsElements[2].textContent = (stats.studyStreak || 0) + ' days';
+    }
+}
+
+function getWeekShortLabel(date) {
+    return date.toLocaleDateString('en-US', { weekday: 'short' });
+}
+
+function getWeeklyReportData() {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const startDate = new Date(today);
+    startDate.setDate(startDate.getDate() - 6);
+
+    const report = {
+        totalHours: 0,
+        completedTasks: 0,
+        scheduledTasks: 0,
+        activeDays: 0,
+        daily: []
+    };
+
+    for (let i = 0; i < 7; i++) {
+        const date = new Date(startDate);
+        date.setDate(startDate.getDate() + i);
+        const tasks = getTasksForDate(date);
+        const dailyHours = tasks.reduce((sum, task) => {
+            if (task.startHour !== undefined && task.endHour !== undefined) {
+                return sum + Math.max(0, task.endHour - task.startHour);
+            }
+            return sum;
+        }, 0);
+        const completedTasks = tasks.filter(task => task.completed).length;
+
+        report.totalHours += dailyHours;
+        report.completedTasks += completedTasks;
+        report.scheduledTasks += tasks.length;
+        if (tasks.length > 0) {
+            report.activeDays += 1;
+        }
+
+        report.daily.push({
+            day: getWeekShortLabel(date),
+            date: date.toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' }),
+            hours: dailyHours,
+            tasks: tasks.length,
+            completed: completedTasks,
+            isToday: date.getTime() === today.getTime()
+        });
+    }
+
+    return report;
+}
+
+function updateWeeklyReport() {
+    if (!currentUser) return;
+
+    const report = getWeeklyReportData();
+    const weeklyHours = document.getElementById('weekly-hours');
+    const weeklyTasks = document.getElementById('weekly-tasks');
+    const weeklyCompleted = document.getElementById('weekly-completed');
+    const weeklyDays = document.getElementById('weekly-days');
+    const weeklyDaysContainer = document.getElementById('weekly-report-days');
+
+    if (weeklyHours) weeklyHours.textContent = report.totalHours;
+    if (weeklyTasks) weeklyTasks.textContent = report.scheduledTasks;
+    if (weeklyCompleted) weeklyCompleted.textContent = report.completedTasks;
+    if (weeklyDays) weeklyDays.textContent = report.activeDays + ' days';
+
+    if (weeklyDaysContainer) {
+        weeklyDaysContainer.innerHTML = report.daily.map(dayInfo => {
+            return `
+                <div class="rounded-xl p-4 text-center ${dayInfo.isToday ? 'bg-purple-50 border border-purple-200' : 'bg-slate-50'}">
+                    <p class="text-xs text-gray-500">${dayInfo.day}</p>
+                    <p class="text-lg font-semibold text-gray-900 mt-2">${dayInfo.hours}h</p>
+                    <p class="text-xs text-gray-500">${dayInfo.tasks} tasks</p>
+                    <p class="text-xs text-green-600 mt-1">${dayInfo.completed} done</p>
+                </div>
+            `;
+        }).join('');
     }
 }
 
@@ -258,6 +415,11 @@ document.addEventListener('DOMContentLoaded', function() {
         } else {
             // No user logged in, show login page
             showPage('login-page');
+        }
+
+        const refreshWeeklyBtn = document.getElementById('refresh-weekly-report');
+        if (refreshWeeklyBtn) {
+            refreshWeeklyBtn.addEventListener('click', updateWeeklyReport);
         }
     }, 1000);
 });
